@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Grain Finance — Prospecting Workflow Builder</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    * { box-sizing: border-box; }
+    details summary { list-style: none; }
+    details summary::-webkit-details-marker { display: none; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useCallback } = React;
+
+    // ─── Constants ────────────────────────────────────────────────────────────
+
+    const STEPS = [
+      { id: 1, label: "Product",     icon: "💡" },
+      { id: 2, label: "Vertical",    icon: "🎯" },
+      { id: 3, label: "ICP Scoring", icon: "📊" },
+      { id: 4, label: "Outreach",    icon: "✉️"  },
+      { id: 5, label: "Generate",    icon: "🚀" },
+    ];
+
+    const PERSONAS = [
+      { id: "partnerships", label: "Head of Partnerships / VP Partnerships" },
+      { id: "product",      label: "CPO / VP Product" },
+      { id: "ceo",          label: "Founder / CEO" },
+      { id: "commercial",   label: "Commercial / BD Director" },
+      { id: "payments",     label: "Head of Payments" },
+    ];
+
+    const SEQUENCES = [
+      { id: "revenue",   label: "Revenue opportunity",     persona: "Partnerships persona", color: "bg-blue-100 text-blue-800"   },
+      { id: "product",   label: "Differentiation",         persona: "Product persona",      color: "bg-purple-100 text-purple-800" },
+      { id: "strategic", label: "Strategic (Founder/CEO)", persona: "Founder/CEO persona",  color: "bg-amber-100 text-amber-800"  },
+    ];
+
+    const DEFAULT_ICP = [
+      { id: "segment",  name: "Customer Segment",    description: "Serves B2B / SME customers (not consumer-only)",               weight: 3, enabled: true },
+      { id: "conflict", name: "No Product Conflict", description: "Does not already offer a competing product in-house",          weight: 3, enabled: true },
+      { id: "momentum", name: "Company Momentum",    description: "Headcount growth >10% YoY or received recent funding",        weight: 2, enabled: true },
+      { id: "signals",  name: "Strategic Signals",   description: "Cross-border expansion, new product launch, or partnerships", weight: 2, enabled: true },
+    ];
+
+    const INIT = {
+      productName:  "Grain Finance",
+      productShort: "Embedded FX hedging",
+      valueProp:    "We let neo-banks offer FX hedging under their own brand — creating new revenue and reducing SME churn without building anything in-house.",
+      personas:     ["partnerships", "product", "ceo"],
+      vertical:     "Neo-banks & digital banks",
+      geography:    "EU + UK",
+      companySize:  "200–5,000 employees",
+      stage:        "Series B+",
+      companyNotes: "Serving SME / business customers. Exclude consumer-only or enterprise-only banks.",
+      icpDimensions: DEFAULT_ICP,
+      disqualifiers: "Already has FX forwards / hedging product\nAcquired or shutting down\nConsumer-only (no SME / business customers)\nPure enterprise — no SME book",
+      sequences:    ["revenue", "product", "strategic"],
+      iceStyle:     "data",
+      maxContacts:  2,
+      stepsPerSeq:  5,
+    };
+
+    // ─── Prompt generator ─────────────────────────────────────────────────────
+
+    function generatePrompt(form) {
+      const seqLabels = form.sequences.map(s => SEQUENCES.find(x => x.id === s)?.label).join(", ");
+      const personaLabels = form.personas.map(p => PERSONAS.find(x => x.id === p)?.label).join(", ");
+      const activeICP = form.icpDimensions.filter(d => d.enabled);
+      const icpList = activeICP.map(d => `  • ${d.name} (weight ×${d.weight}): ${d.description}`).join("\n");
+      const disqList = form.disqualifiers.split("\n").filter(Boolean).map(d => `  • ${d}`).join("\n");
+      const maxPts = activeICP.reduce((s, d) => s + d.weight * 3, 0);
+
+      return `# Grain Finance — Prospecting Workflow Brief
+
+## Product
+**${form.productName}** — ${form.productShort}
+${form.valueProp}
+
+## Target Vertical
+- **Vertical**: ${form.vertical}
+- **Geography**: ${form.geography}
+- **Company size**: ${form.companySize}
+- **Stage**: ${form.stage}
+- **Notes**: ${form.companyNotes}
+
+## ICP Scoring Framework (max ${maxPts} pts)
+${icpList}
+
+**Disqualifiers (auto-fail):**
+${disqList}
+
+## Outreach Configuration
+- **Sequences**: ${seqLabels}
+- **Target personas**: ${personaLabels}
+- **Max contacts per persona per company**: ${form.maxContacts}
+- **Steps per sequence**: ${form.stepsPerSeq}
+- **Icebreaker style**: ${form.iceStyle === "data" ? "Data-driven (recent news / signals)" : form.iceStyle === "human" ? "Human/personal (role-specific observation)" : "Hybrid"}
+
+---
+
+## Instructions for Claude
+
+Run the full Grain Finance prospecting workflow:
+
+1. Enrich companies in Clay using find-and-enrich-company — pull headcount growth, recent news, funding, and tech stack signals.
+2. Score each company against the ICP framework above. Assign Tier A (score ${Math.round(maxPts*0.75)}–${maxPts}), Tier B (${Math.round(maxPts*0.5)}–${Math.round(maxPts*0.75)-1}), Tier C, or Disqualified.
+3. Find key contacts at Tier A and Tier B companies using find-and-enrich-contacts-at-company, filtered by: ${personaLabels}.
+4. Enrich emails for all priority contacts.
+5. Build the Excel file (grain_outreach_[vertical]_[tier].xlsx) with columns: First Name, Last Name, Company, Title, Email, LinkedIn URL, Tier, Persona, Company Signal (Icebreaker), Sequence Variant, Notes.
+6. Write company-specific icebreakers — one short punchy line per company based on the most recent signal.
+7. Generate LGM campaign copy — ${seqLabels} sequences, ${form.stepsPerSeq} steps each, using {{first_name}}, {{company}}, and {{icebreaker}} variables.
+
+Output: Excel file + full LGM copy in a single response.`;
+    }
+
+    // ─── UI Primitives ────────────────────────────────────────────────────────
+
+    function clsx(...classes) { return classes.filter(Boolean).join(" "); }
+
+    function SectionTitle({ children }) {
+      return <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-widest mb-3 mt-1">{children}</h3>;
+    }
+
+    function Input({ label, value, onChange, placeholder }) {
+      return (
+        <div className="mb-4">
+          <label className="block text-sm font-medium text-slate-700 mb-1">{label}</label>
+          <input
+            type="text"
+            value={value}
+            onChange={e => onChange(e.target.value)}
+            placeholder={placeholder}
+            className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white"
+          />
+        </div>
+      );
+    }
+
+    function Textarea({ label, value, onChange, rows = 3, hint }) {
+      return (
+        <div className="mb-4">
+          <label className="block text-sm font-medium text-slate-700 mb-1">{label}</label>
+          {hint && <p className="text-xs text-slate-400 mb-1">{hint}</p>}
+          <textarea
+            value={value}
+            onChange={e => onChange(e.target.value)}
+            rows={rows}
+            className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white resize-none"
+          />
+        </div>
+      );
+    }
+
+    function CheckPill({ label, checked, onClick }) {
+      return (
+        <button onClick={onClick} className={clsx(
+          "px-3 py-1.5 rounded-full text-sm font-medium border transition-all",
+          checked
+            ? "bg-blue-600 text-white border-blue-600 shadow-sm"
+            : "bg-white text-slate-600 border-slate-300 hover:border-blue-400"
+        )}>
+          {checked ? "✓ " : ""}{label}
+        </button>
+      );
+    }
+
+    // ─── Step 1: Product ──────────────────────────────────────────────────────
+
+    function Step1({ form, update }) {
+      return (
+        <div>
+          <SectionTitle>Product Details</SectionTitle>
+          <Input label="Company name" value={form.productName} onChange={v => update("productName", v)} />
+          <Input label="Product (one line)" value={form.productShort} onChange={v => update("productShort", v)} placeholder="e.g. Embedded FX hedging" />
+          <Textarea
+            label="Value proposition"
+            value={form.valueProp}
+            onChange={v => update("valueProp", v)}
+            rows={3}
+            hint="Why should a partner care? What do they get?"
+          />
+          <SectionTitle>Target Buyer Personas</SectionTitle>
+          <p className="text-xs text-slate-400 mb-3">Select which personas to target at each company.</p>
+          <div className="flex flex-wrap gap-2">
+            {PERSONAS.map(p => (
+              <CheckPill
+                key={p.id}
+                label={p.label}
+                checked={form.personas.includes(p.id)}
+                onClick={() => {
+                  const next = form.personas.includes(p.id)
+                    ? form.personas.filter(x => x !== p.id)
+                    : [...form.personas, p.id];
+                  update("personas", next);
+                }}
+              />
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    // ─── Step 2: Vertical ─────────────────────────────────────────────────────
+
+    function Step2({ form, update }) {
+      return (
+        <div>
+          <SectionTitle>Target Vertical</SectionTitle>
+          <Input label="Industry / vertical" value={form.vertical} onChange={v => update("vertical", v)} placeholder="e.g. Neo-banks & digital banks" />
+          <div className="grid grid-cols-2 gap-4">
+            <Input label="Geography" value={form.geography} onChange={v => update("geography", v)} placeholder="e.g. EU + UK" />
+            <Input label="Company stage" value={form.stage} onChange={v => update("stage", v)} placeholder="e.g. Series B+" />
+          </div>
+          <Input label="Headcount range" value={form.companySize} onChange={v => update("companySize", v)} placeholder="e.g. 200–5,000 employees" />
+          <Textarea
+            label="Additional filters / notes"
+            value={form.companyNotes}
+            onChange={v => update("companyNotes", v)}
+            rows={2}
+            hint="Any special criteria for which companies to include or exclude."
+          />
+        </div>
+      );
+    }
+
+    // ─── Step 3: ICP ──────────────────────────────────────────────────────────
+
+    function Step3({ form, update }) {
+      const dims = form.icpDimensions;
+      const total = dims.filter(d => d.enabled).reduce((s, d) => s + d.weight * 3, 0);
+
+      const updateDim = (id, key, value) => {
+        update("icpDimensions", dims.map(d => d.id === id ? { ...d, [key]: value } : d));
+      };
+
+      return (
+        <div>
+          <div className="flex justify-between items-center mb-4">
+            <SectionTitle>Scoring Dimensions</SectionTitle>
+            <span className="text-xs font-medium text-slate-500 bg-slate-100 px-2 py-1 rounded-full">Max score: {total} pts</span>
+          </div>
+          <div className="space-y-3">
+            {dims.map(dim => (
+              <div key={dim.id} className={clsx(
+                "rounded-xl border p-4 transition-all",
+                dim.enabled ? "border-slate-200 bg-white shadow-sm" : "border-slate-100 bg-slate-50 opacity-50"
+              )}>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3 flex-1">
+                    <input
+                      type="checkbox"
+                      checked={dim.enabled}
+                      onChange={e => updateDim(dim.id, "enabled", e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <input
+                        type="text"
+                        value={dim.name}
+                        onChange={e => updateDim(dim.id, "name", e.target.value)}
+                        className="font-semibold text-sm text-slate-800 bg-transparent border-none p-0 focus:outline-none w-full"
+                      />
+                      <input
+                        type="text"
+                        value={dim.description}
+                        onChange={e => updateDim(dim.id, "description", e.target.value)}
+                        className="text-xs text-slate-500 bg-transparent border-none p-0 focus:outline-none w-full mt-0.5"
+                      />
+                    </div>
+                  </div>
+                  {dim.enabled && (
+                    <div className="flex gap-1 flex-shrink-0">
+                      {[1,2,3].map(w => (
+                        <button
+                          key={w}
+                          onClick={() => updateDim(dim.id, "weight", w)}
+                          className={clsx(
+                            "w-8 h-8 rounded-lg text-xs font-bold border transition-all",
+                            dim.weight === w
+                              ? w === 3 ? "bg-green-500 text-white border-green-500"
+                              : w === 2 ? "bg-yellow-400 text-white border-yellow-400"
+                              :           "bg-slate-400 text-white border-slate-400"
+                              : "bg-white text-slate-400 border-slate-200 hover:border-slate-400"
+                          )}
+                        >×{w}</button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="mt-5">
+            <SectionTitle>Auto-Disqualifiers</SectionTitle>
+            <Textarea
+              label=""
+              value={form.disqualifiers}
+              onChange={v => update("disqualifiers", v)}
+              rows={4}
+              hint="One per line. Any company matching these is automatically disqualified."
+            />
+          </div>
+        </div>
+      );
+    }
+
+    // ─── Step 4: Outreach ─────────────────────────────────────────────────────
+
+    function Step4({ form, update }) {
+      return (
+        <div>
+          <SectionTitle>LGM Sequences to Generate</SectionTitle>
+          <div className="space-y-2 mb-5">
+            {SEQUENCES.map(seq => (
+              <label key={seq.id} className={clsx(
+                "flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition-all",
+                form.sequences.includes(seq.id)
+                  ? "border-blue-300 bg-blue-50"
+                  : "border-slate-200 bg-white hover:border-slate-300"
+              )}>
+                <input
+                  type="checkbox"
+                  checked={form.sequences.includes(seq.id)}
+                  onChange={() => {
+                    const next = form.sequences.includes(seq.id)
+                      ? form.sequences.filter(x => x !== seq.id)
+                      : [...form.sequences, seq.id];
+                    update("sequences", next);
+                  }}
+                  className="h-4 w-4 rounded border-slate-300 text-blue-600"
+                />
+                <div className="flex-1">
+                  <span className="text-sm font-semibold text-slate-800">{seq.label}</span>
+                  <span className={clsx("ml-2 px-2 py-0.5 text-xs rounded-full font-medium", seq.color)}>{seq.persona}</span>
+                </div>
+              </label>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-2 gap-4 mb-5">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Max contacts per persona</label>
+              <select
+                value={form.maxContacts}
+                onChange={e => update("maxContacts", Number(e.target.value))}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+              >
+                {[1,2,3].map(n => <option key={n} value={n}>{n} contact{n>1?"s":""}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Steps per sequence</label>
+              <select
+                value={form.stepsPerSeq}
+                onChange={e => update("stepsPerSeq", Number(e.target.value))}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+              >
+                {[3,4,5].map(n => <option key={n} value={n}>{n} steps</option>)}
+              </select>
+            </div>
+          </div>
+
+          <SectionTitle>Icebreaker Style</SectionTitle>
+          <div className="flex flex-col gap-2">
+            {[
+              { id: "data",   label: "Data-driven",        desc: "Based on recent company news, funding, growth signals" },
+              { id: "human",  label: "Human / personal",   desc: "Role-specific observation — what their job tells you about priorities" },
+              { id: "hybrid", label: "Hybrid",             desc: "Mix of data signal + personal observation" },
+            ].map(opt => (
+              <label key={opt.id} className={clsx(
+                "flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-all",
+                form.iceStyle === opt.id ? "border-blue-300 bg-blue-50" : "border-slate-200 bg-white hover:border-slate-300"
+              )}>
+                <input
+                  type="radio"
+                  name="iceStyle"
+                  value={opt.id}
+                  checked={form.iceStyle === opt.id}
+                  onChange={() => update("iceStyle", opt.id)}
+                  className="mt-0.5 h-4 w-4 border-slate-300 text-blue-600"
+                />
+                <div>
+                  <span className="text-sm font-semibold text-slate-800">{opt.label}</span>
+                  <p className="text-xs text-slate-500 mt-0.5">{opt.desc}</p>
+                </div>
+              </label>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    // ─── Step 5: Generate ─────────────────────────────────────────────────────
+
+    function Step5({ form }) {
+      const [copied, setCopied] = useState(false);
+      const prompt = generatePrompt(form);
+
+      const copy = useCallback(() => {
+        navigator.clipboard.writeText(prompt).then(() => {
+          setCopied(true);
+          setTimeout(() => setCopied(false), 2500);
+        });
+      }, [prompt]);
+
+      const activeICP = form.icpDimensions.filter(d => d.enabled);
+      const seqNames  = form.sequences.map(s => SEQUENCES.find(x => x.id === s)?.label);
+      const personaLabels = form.personas.map(p => PERSONAS.find(x => x.id === p)?.label);
+
+      const summaryCards = [
+        { label: "Product",      value: `${form.productName} — ${form.productShort}` },
+        { label: "Vertical",     value: `${form.vertical} · ${form.geography}` },
+        { label: "ICP scoring",  value: `${activeICP.length} dimensions · max ${activeICP.reduce((s,d)=>s+d.weight*3,0)} pts` },
+        { label: "Sequences",    value: seqNames.join(", ") },
+        { label: "Personas",     value: personaLabels.join(", ") },
+        { label: "Output",       value: `Excel for LGM + campaign copy (${form.stepsPerSeq} steps/seq)` },
+      ];
+
+      return (
+        <div>
+          <div className="grid grid-cols-2 gap-3 mb-6">
+            {summaryCards.map(card => (
+              <div key={card.label} className="bg-slate-50 rounded-xl p-3 border border-slate-200">
+                <p className="text-xs font-semibold text-slate-400 uppercase tracking-wide mb-1">{card.label}</p>
+                <p className="text-sm text-slate-800 font-medium leading-snug">{card.value}</p>
+              </div>
+            ))}
+          </div>
+
+          <SectionTitle>Claude will execute these steps</SectionTitle>
+          <ol className="space-y-2 mb-6">
+            {[
+              "Enrich companies in Clay — headcount growth, recent news, funding",
+              "Score each company against ICP framework → assign Tier A / B / C / Disqualified",
+              "Find key contacts at Tier A + B companies matching selected personas",
+              "Enrich emails for all priority contacts",
+              "Build Excel file (LGM-ready format with icebreaker column)",
+              "Write company-specific icebreakers from latest signals",
+              "Generate full LGM campaign copy for all sequences",
+            ].map((step, i) => (
+              <li key={i} className="flex gap-3 items-start text-sm text-slate-700">
+                <span className="flex-shrink-0 w-6 h-6 rounded-full bg-blue-600 text-white text-xs font-bold flex items-center justify-center mt-0.5">{i+1}</span>
+                <span>{step}</span>
+              </li>
+            ))}
+          </ol>
+
+          <button
+            onClick={copy}
+            className={clsx(
+              "w-full py-3.5 rounded-xl font-semibold text-sm transition-all shadow-sm",
+              copied ? "bg-green-500 text-white" : "bg-blue-600 hover:bg-blue-700 text-white"
+            )}
+          >
+            {copied ? "✓  Copied to clipboard!" : "📋  Copy Workflow Prompt for Claude"}
+          </button>
+          <p className="text-xs text-center text-slate-400 mt-2">
+            Paste this into a new Claude conversation to run the full prospecting workflow.
+          </p>
+
+          <details className="mt-5">
+            <summary className="text-xs font-medium text-slate-500 cursor-pointer hover:text-slate-700 select-none py-1">
+              Preview prompt ▾
+            </summary>
+            <pre className="mt-2 p-4 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-600 whitespace-pre-wrap leading-relaxed max-h-72 overflow-y-auto font-mono">
+              {prompt}
+            </pre>
+          </details>
+        </div>
+      );
+    }
+
+    // ─── Main App ─────────────────────────────────────────────────────────────
+
+    function App() {
+      const [step, setStep] = useState(1);
+      const [form, setForm] = useState(INIT);
+
+      const update = useCallback((key, value) => {
+        setForm(prev => ({ ...prev, [key]: value }));
+      }, []);
+
+      const stepDesc = [
+        "Your product and the personas you want to reach at each company.",
+        "Define the industry vertical and company profile you're targeting.",
+        "How should Claude score and tier the companies it enriches?",
+        "Which LGM sequences and outreach settings should be generated?",
+        "Review your configuration and copy the workflow prompt for Claude.",
+      ];
+
+      return (
+        <div className="min-h-screen bg-gradient-to-br from-slate-100 to-blue-50 flex items-start justify-center py-10 px-4">
+          <div className="w-full max-w-2xl">
+
+            {/* Header */}
+            <div className="mb-8 text-center">
+              <div className="inline-flex items-center gap-2 bg-white border border-slate-200 rounded-full px-4 py-1.5 shadow-sm mb-4">
+                <span className="w-5 h-5 bg-blue-600 rounded-full flex items-center justify-center text-white text-xs font-bold">G</span>
+                <span className="text-sm font-semibold text-slate-700">Grain Finance</span>
+                <span className="text-slate-300 mx-1">|</span>
+                <span className="text-xs text-slate-500">Prospecting Workflow Builder</span>
+              </div>
+              <h1 className="text-2xl font-bold text-slate-900">Build an outreach campaign</h1>
+              <p className="text-slate-500 text-sm mt-1 max-w-md mx-auto">Configure your target vertical, ICP criteria, and outreach settings — then generate a ready-to-run workflow for Claude.</p>
+            </div>
+
+            {/* Step indicator */}
+            <div className="flex items-center justify-between mb-8 px-1">
+              {STEPS.map((s, i) => (
+                <div key={s.id} className="flex items-center flex-1">
+                  <div className="flex flex-col items-center">
+                    <button
+                      onClick={() => s.id < step && setStep(s.id)}
+                      className={clsx(
+                        "w-10 h-10 rounded-full flex items-center justify-center font-bold text-base transition-all border-2",
+                        step === s.id
+                          ? "bg-blue-600 border-blue-600 text-white shadow-md scale-110"
+                          : s.id < step
+                            ? "bg-green-500 border-green-500 text-white cursor-pointer hover:scale-105"
+                            : "bg-white border-slate-200 text-slate-400 cursor-default"
+                      )}
+                    >
+                      {s.id < step ? "✓" : s.icon}
+                    </button>
+                    <span className={clsx(
+                      "text-xs mt-1.5 font-medium",
+                      step === s.id ? "text-blue-600" : s.id < step ? "text-green-600" : "text-slate-400"
+                    )}>{s.label}</span>
+                  </div>
+                  {i < STEPS.length - 1 && (
+                    <div className={clsx(
+                      "flex-1 h-0.5 mx-2 mb-5 rounded",
+                      s.id < step ? "bg-green-400" : "bg-slate-200"
+                    )} />
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {/* Card */}
+            <div className="bg-white rounded-2xl shadow-lg border border-slate-200 p-6">
+              <div className="mb-5 pb-4 border-b border-slate-100">
+                <h2 className="text-lg font-bold text-slate-900">{STEPS[step-1].icon} {STEPS[step-1].label}</h2>
+                <p className="text-sm text-slate-500 mt-0.5">{stepDesc[step-1]}</p>
+              </div>
+              {step === 1 && <Step1 form={form} update={update} />}
+              {step === 2 && <Step2 form={form} update={update} />}
+              {step === 3 && <Step3 form={form} update={update} />}
+              {step === 4 && <Step4 form={form} update={update} />}
+              {step === 5 && <Step5 form={form} />}
+            </div>
+
+            {/* Navigation */}
+            <div className="flex justify-between mt-4">
+              <button
+                onClick={() => step > 1 && setStep(s => s - 1)}
+                disabled={step === 1}
+                className={clsx(
+                  "px-5 py-2.5 rounded-xl text-sm font-medium border transition-all",
+                  step > 1
+                    ? "bg-white border-slate-300 text-slate-700 hover:border-slate-400 shadow-sm"
+                    : "bg-white border-slate-100 text-slate-300 cursor-not-allowed"
+                )}
+              >← Back</button>
+              {step < 5 && (
+                <button
+                  onClick={() => setStep(s => s + 1)}
+                  className="px-5 py-2.5 rounded-xl text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition-all"
+                >
+                  {step === 4 ? "Generate Workflow →" : "Next →"}
+                </button>
+              )}
+            </div>
+
+            <p className="text-center text-xs text-slate-400 mt-6">Grain Finance · Internal Sales Tool · Built with Claude</p>
+          </div>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById("root"));
+    root.render(<App />);
+  </script>
+</body>
+</html>
